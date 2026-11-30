@@ -8,7 +8,7 @@ This file is the durable **operational** context for the project: how we work, w
 
 `hangarfit` is an **on-demand exception tool** for a flying club: when the standard hangar parking layout breaks (delayed return, surprise maintenance, etc.), it helps find *a* valid alternative arrangement. The tool checks whether a hand-authored candidate layout is physically valid and renders a top-down PNG so a human can eyeball it; the solver searches for one when no candidate is in hand.
 
-**Status:** Phase 1 (substrate), Phase 2a (static layout solver, `hangarfit solve`), Phase 2b–2c (solver realism + spread/diversity polish), Phase 3a (tow-path planning, `hangarfit solve --render-paths`), Phase 3b (Reeds–Shepp reverse-capable tow motion), Phase 4 (interactive 3D viewer, `hangarfit view`), plus the interactive placement editor (`view --edit`, #442), its live loopback backend (`hangarfit serve`, [ADR-0030](docs/adr/0030-hangarfit-serve-local-backend.md)), and hand-placed mover pins ([ADR-0031](docs/adr/0031-mover-pin.md)), have all shipped. An opt-in **learned backend** (epic #607) has its inference **seam** shipped — the `--backend learned` / `--weights` CLI flags route through the wheel-shipped `hangarfit.learned` module (verifier-gated, same `SolveResult` shape, #706). The ONNX inference *implementation* (`ml.infer`) and the RL *training* both live in the dev/CI-only `ml/` package (a top-level package outside `src/`, so `packages.find` never ships it in the wheel), so a bare install reports the backend unavailable until `ml/` + the `[learned-infer]` extra + trained weights are present. **Train-to-mastery on the dense `trio-notch` rung is resolved-negative (the lever program is stopped); the backend is scoped to the shipped seam** — see [ADR-0028](docs/adr/0028-learned-backend-train-to-mastery-resolved-negative.md) for the measured root cause (cold-start drive-and-pack wall) and the falsifiable re-open gate. Live milestone status lives in auto-memory and GitHub milestones, not here.
+**Status:** Phase 1 (substrate), Phase 2a (static layout solver, `hangarfit solve`), Phase 2b–2c (solver realism + spread/diversity polish), Phase 3a (tow-path planning, `hangarfit solve --render-paths`), Phase 3b (Reeds–Shepp reverse-capable tow motion), Phase 4 (interactive 3D viewer, `hangarfit view`), plus the interactive placement editor (`view --edit`, #442, [ADR-0029](docs/adr/0029-editor-intent-artifact-contract.md)), its live loopback backend (`hangarfit serve`, [ADR-0030](docs/adr/0030-hangarfit-serve-local-backend.md)), and hand-placed mover pins ([ADR-0031](docs/adr/0031-mover-pin.md)), have all shipped. An opt-in **learned backend** (epic #607) has its inference **seam** shipped — the `--backend learned` / `--weights` CLI flags route through the wheel-shipped `hangarfit.learned` module (verifier-gated, same `SolveResult` shape, #706). The ONNX inference *implementation* (`ml.infer`) and the RL *training* both live in the dev/CI-only `ml/` package (a top-level package outside `src/`, so `packages.find` never ships it in the wheel), so a bare install reports the backend unavailable until `ml/` + the `[learned-infer]` extra + trained weights are present. **Train-to-mastery on the dense `trio-notch` rung is resolved-negative (the lever program is stopped); the backend is scoped to the shipped seam** — see [ADR-0028](docs/adr/0028-learned-backend-train-to-mastery-resolved-negative.md) for the measured root cause (cold-start drive-and-pack wall) and the falsifiable re-open gate. Live milestone status lives in auto-memory and GitHub milestones, not here.
 
 ---
 
@@ -20,7 +20,7 @@ This file is the durable **operational** context for the project: how we work, w
 | What is in / out of scope, the external actors, exit-code semantics pointer | [§3 Context & Scope](docs/architecture/03-context-and-scope.md) |
 | Module map (`cli`, `loader`, `models`, `geometry`, `collisions`, `_sat`, `solver`, `learned`, `towplanner`, `visualize`, `scene`, `viewer`, `server`, `metrics`, `brand`) and per-module responsibilities | [§5 Building Block View](docs/architecture/05-building-block-view.md) |
 | Runtime flow of `check` and `solve` invocations | [§6 Runtime View](docs/architecture/06-runtime-view.md) |
-| **The parts model** (collision rule, why parts not bbox, `struts:` block, the fuselage front/aft split, the optional `vertices:` fuselage outline polygon clipped into front/aft sub-polygons (#550), the **empennage** `tail`+`vertical_stabilizer` surfaces — a wingtip may overhang a low-winger's *low tailplane* but not its *cockpit*, and not its *fin* which rises into the wing layer) | [§8 Crosscutting Concepts](docs/architecture/08-crosscutting-concepts.md#the-parts-model) + [ADR-0001](docs/adr/0001-aircraft-parts-model.md) + [ADR-0012](docs/adr/0012-fuselage-front-aft-split.md) + [ADR-0023](docs/adr/0023-empennage-tail-surfaces.md) |
+| **The parts model** (collision rule, why parts not bbox, `struts:` block, the fuselage front/aft split, the optional `vertices:` fuselage outline polygon clipped into front/aft sub-polygons (#550), the **empennage** `tail`+`vertical_stabilizer` surfaces — a wingtip may overhang a low-winger's *low tailplane* but not its *cockpit*, and not its *fin* which rises into the wing layer) | [§8 Crosscutting Concepts](docs/architecture/08-crosscutting-concepts.md#the-parts-model) + [ADR-0001](docs/adr/0001-aircraft-parts-model.md) + [ADR-0012](docs/adr/0012-fuselage-front-aft-split.md) + [ADR-0024](docs/adr/0024-optional-polygon-parts.md) + [ADR-0023](docs/adr/0023-empennage-tail-surfaces.md) |
 | **The coordinate convention + the determinant-−1 transform trap** | [§8 Crosscutting Concepts](docs/architecture/08-crosscutting-concepts.md#the-coordinate-convention) + [ADR-0002](docs/adr/0002-determinant-minus-one-transform.md) |
 | **The maintenance bay rule** (current `bay_intrusion` semantics) | [§8 Crosscutting Concepts](docs/architecture/08-crosscutting-concepts.md#the-maintenance-bay-rule) + [ADR-0006](docs/adr/0006-bay-intrusion-maintenance-rule.md). The Phase 1 predecessor is preserved as [ADR-0005](docs/adr/0005-maintenance-bay-rule.md) (Superseded by ADR-0006). |
 | Fleet composition (per-plane wing type, gear, movement mode, struts, canonical wheel positions) | [`data/catalog/`](data/catalog/) — per-object catalog files (one per aircraft, with a `type:` discriminator), referenced by path from the thin [`data/fleet.yaml`](data/fleet.yaml) manifest (#595); §8 calls out the strut-braced subset and the only low-wing. Wheel positions are canonical per-aircraft data ([ADR-0013](docs/adr/0013-wheels-canonical-data.md)), not renderer heuristics |
@@ -143,7 +143,7 @@ Most coding goes direct in-session. Subagent dispatch is for review work and iso
 
 ## Project-local Claude Code config
 
-The `.claude/` directory holds team-shared Claude Code settings (currently: a SessionStart hook that provisions a one-time Python 3.12 venv for the remote/web container so the bare-name tool hooks — ruff/pytest/mypy — resolve there (#354), a PreToolUse guard that blocks hand-edits to the hash-pinned `requirements-*.txt` lockfiles, a PostToolUse hook that runs ruff + pytest after edits under `src/hangarfit/` or `tests/` (and ruff + the scoped `pytest tests/ml/` after `ml/*.py` edits), a second PostToolUse hook that reminds you to rebuild `viewer.js` after `viewer/src/*.ts` edits (#568), a third PostToolUse hook that reminds you to regenerate the lockfiles after a `pyproject.toml` dependency change (#801), a PreToolUse Bash hook that warns on `gh pr create` when the branch carries no `CHANGELOG.md` entry (advisory, non-blocking; #802), plus a Stop-event hook that runs mypy — over `src/hangarfit/`, and `ml/` too when torch is importable — once when a turn finishes; and the `pyright-lsp` + `typescript-lsp` editor plugins under `enabledPlugins`). See [.claude/README.md](.claude/README.md) for what's there and how to disable per-contributor via a gitignored `.claude/settings.local.json`.
+The `.claude/` directory holds team-shared hooks (lockfile edit guard, ruff + pytest after `src/`/`tests/`/`ml/` edits, mypy on Stop, viewer-rebuild / lockfile-regen / CHANGELOG reminders), the review guard agents, the LSP plugins, and project skills invoked as `/<name>` (`feature-pr` runs the per-PR arc below; also `new-fixture`, `new-adr`, `ml-ab`, `trim-memory`, `release-prep`, `release-cut`). Inventory and per-contributor opt-out (gitignored `.claude/settings.local.json`): [.claude/README.md](.claude/README.md).
 
 ---
 
@@ -182,7 +182,7 @@ After cloning and running `claude`, use the `/mcp` command. The `github` server 
 
 ## Worktrees
 
-Allowed but not the default — use only for genuinely parallel feature work; plain branch checkout is simpler for sequential issues. Two gotchas if you do: **(1)** the editable install's `.pth` points at the **main** checkout, so a bare `pytest`/`python`/`hangarfit` *inside* a worktree imports the wrong `src` (the PostToolUse hook's pytest included) — use `PYTHONPATH=$PWD/src python -m …` (there is no `__main__.py`; the entry point is `hangarfit.cli:main`). **(2)** `EnterWorktree` branches off the wrong base — this clone's local `origin/HEAD` is unset, so it falls back to `origin/main` not `develop`; fix once with `git remote set-head origin -a`, then per-worktree verify `git merge-base --is-ancestor origin/develop HEAD` (else `git fetch origin develop && git rebase origin/develop` before pushing). The native auto-cleanup won't delete a `git branch -m`-renamed branch, so `git branch -d` it after the worktree is removed. **(3)** A long `ml.train` run reads fixture FILES (the witness layout, the rung's hangar/fleet YAML) **lazily** from the working tree when the curriculum reaches that rung — *not* at startup — so switching the shared checkout's branch mid-run breaks it (a `LoaderError` deep in the loop, even though its Python modules are already imported). Run a long training job from a **worktree pinned to its branch** (cwd inside the worktree so `ml` resolves there and `_ROOT` points at it), then your main checkout is free to switch branches. **(4)** Running/grading such a gate: `ml.train` writes its `--metrics-out` JSONL **only at run-end** (after the whole curriculum returns), so a mid-run crash leaves no metrics — reconstruct the curve from stdout (`[rung] iter N … valid_placed= fraction_placed=`, the exact fields `ml.probe_metric`/`ml.gate` key on). `pgrep -f ml.train` **self-matches your own Bash wrapper** — list real procs with `ps -eo comm,args | awk '$1 ~ /^python/ && /-m ml\.train/'`. To confirm a lever flag actually **engaged** (not just that it was passed), load the per-rung atomic `ck-*.pt` with the pinned worktree's torch and check `policy_kwargs` + the `token_proj` input dim (e.g. `--relative-encoder` ⇒ 28 vs 24). (#829)
+Allowed but not the default — use only for genuinely parallel feature work; plain branch checkout is simpler for sequential issues. Gotchas if you do: **(1)** the editable install's `.pth` points at the **main** checkout, so a bare `pytest`/`python`/`hangarfit` *inside* a worktree imports the wrong `src` (the PostToolUse hook's pytest included) — use `PYTHONPATH=$PWD/src python -m …` (there is no `__main__.py`; the entry point is `hangarfit.cli:main`). **(2)** `EnterWorktree` branches off `origin/main` instead of `develop` when the clone's local `origin/HEAD` is unset; fix once with `git remote set-head origin -a`, then per-worktree verify `git merge-base --is-ancestor origin/develop HEAD` (else `git fetch origin develop && git rebase origin/develop` before pushing). **(3)** The native auto-cleanup won't delete a `git branch -m`-renamed branch, so `git branch -d` it after the worktree is removed. **(4)** Long `ml.train` runs read fixtures lazily from the working tree, so run them from a worktree pinned to their branch — see [`ml/README.md` § Running long training jobs](ml/README.md#running-long-training-jobs).
 
 ---
 
@@ -211,7 +211,7 @@ Vulnerability reporting lives in [SECURITY.md](SECURITY.md). The rationale for t
 - **Real data lives in [`examples/herrenteich/`](examples/herrenteich/README.md)** (since #426): the DWG-measured L-shaped hangar (15.08 × 31.76 m, 13.46 m door) and the eight published-spec occupants — now defined once in the shared `data/catalog/` and pulled in by herrenteich's `fleet.yaml` manifest (#595; still `measured: false`). The two gaps it surfaced are **both fixed** — the back-right office **notch** is modelled as a `structural_notches` keep-out ([ADR-0018](docs/adr/0018-non-rectangular-hangar-footprint.md), epic #527), and `solve`'s trivial-infeasibility glider area-gate now sums part footprints, not bounding boxes (#425), so glider fleets reach the search.
 - **The real Herrenteich all-8 is statically valid but does not fully auto-tow-route.** The club parks all 8 daily by monotone fill, so a valid order exists, but `solve --render-paths` / `view` cannot route the whole fill: the `fk9_mkii`↔`cessna_140` front-door pair space-exhausts at the deployed 0.5 m / 15° tow grid (a feasible own-gear path exists only on a finer grid that is too slow to ship), and the dense all-8 fill is budget-bound at the 8 k expansion cap (it bails on `zlin_savage`). Treat that pair as a documented manual-insertion case. Search-guidance heuristics, continuous trajectory optimization and husky-ordering were each measured and settled NO-GO as all-8 routing fixes; don't re-investigate them. The `scheibe_falke` low-wing keep-out band (`z[1.72,1.78]`) removed the phantom wing-vs-wing collision; the dolly gliders (Scheibe, Stemme) are `hand_placed: true` keep-outs in the layouts. Shuffle-aware routing (epic #667) shipped as a byte-identical capability seam: multi-leg `Move.leg_index` plus a two-phase move-aside order search in `_place_rest`, which engages only on an in-budget phase-1 deadlock with `apron_depth_m>0` and does not crack the dense all-8. Numbers and refutations: [`docs/spikes/herrenteich-all8-tow-routing-rootcause.md`](docs/spikes/herrenteich-all8-tow-routing-rootcause.md), [`docs/spikes/herrenteich-fk9-cessna-lateral-shuffle.md`](docs/spikes/herrenteich-fk9-cessna-lateral-shuffle.md), [`docs/spikes/herrenteich-fk9-cessna-trajopt-determinism-precheck.md`](docs/spikes/herrenteich-fk9-cessna-trajopt-determinism-precheck.md), [`docs/spikes/herrenteich-routing-ceiling-baseline.md`](docs/spikes/herrenteich-routing-ceiling-baseline.md), [`docs/spikes/herrenteich-reverse-teardown-probe.md`](docs/spikes/herrenteich-reverse-teardown-probe.md).
 - **Placeholder hangar can't fit the full fleet.** The placeholder hangar in [`data/hangar.yaml`](data/hangar.yaml) — widened 18 → 22 m for the #519/#520 empennage tail surfaces, which consume lateral room — is still too tight to fit every aircraft at once under the placeholder clearance budget. The default [`examples/layouts/example.yaml`](examples/layouts/example.yaml) is a deliberate subset (5 parked + the Scheibe in the maintenance bay); test fixtures that need the full fleet use [`tests/fixtures/test_hangar_large.yaml`](tests/fixtures/test_hangar_large.yaml). The `max_restarts` exhausted-budget determinism canary keeps its own dedicated tight 18 m fixture (`solve_canary_six_planes_tight.yaml`) so demo-hangar tweaks can't re-break it.
-- **⚠ Feasibility-first for any ML eval (the #832 lesson, 2026-06-25).** *"RR-MC reaches 0" ≠ "hard"* — at over-capacity (and the tight/placeholder hangars **can't fit the full fleet**, see above) it means the layout is **infeasible**, so a *"policy/method reaches 0"* result there is **vacuous** (you tested the impossible — a flag/lever can never fix an infeasible setup). Any *"reach what RR-MC misses"* / witness-absent eval MUST carry a **feasibility witness** — a valid layout *proven to exist*: hand-authored like [`examples/herrenteich/layout.yaml`](examples/herrenteich/layout.yaml) (a valid all-8 the solver can't find), or one a big-budget `solve` returns. Verify with `hangarfit check <layout> --render out.png` (renders even INVALID layouts; reports validity). Selecting eval scenarios by *"the baseline failed"* structurally **selects for impossibility**. ADR-0028's cold-start probe is the trustworthy evidence (feasibility-grounded by construction); **#832's merged reach-rate result is NOT — it tested an over-capacity infeasible population and is retracted in #835** (which also audited every *training* rung as feasible, so the lever KILLs stand).
+- **⚠ Feasibility-first for any ML eval (the #832 lesson).** *"RR-MC reaches 0" ≠ "hard"* — at over-capacity (and the tight/placeholder hangars **can't fit the full fleet**, see above) it means the layout is **infeasible**, so a *"policy/method reaches 0"* result there is **vacuous** (you tested the impossible — a flag/lever can never fix an infeasible setup). Any *"reach what RR-MC misses"* / witness-absent eval MUST carry a **feasibility witness** — a valid layout *proven to exist*: hand-authored like [`examples/herrenteich/layout.yaml`](examples/herrenteich/layout.yaml) (a valid all-8 the solver can't find), or one a big-budget `solve` returns. Verify with `hangarfit check <layout> --render out.png` (renders even INVALID layouts; reports validity). Selecting eval scenarios by *"the baseline failed"* structurally **selects for impossibility**. ADR-0028's cold-start probe is the trustworthy evidence (feasibility-grounded by construction); **#832's merged reach-rate result is NOT — it tested an over-capacity infeasible population and is retracted in #835** (which also audited every *training* rung as feasible, so the lever KILLs stand).
 
 The collision checker runs on the `data/catalog/` aircraft (now mostly real published-spec), but `data/hangar.yaml` stays a placeholder, so layouts on the synthetic hangar remain illustrative (the `examples/herrenteich/` hangar is real; its fleet is the shared published-spec catalog).
 
@@ -231,9 +231,9 @@ pytest -m slow
 # Or run everything regardless of marker
 pytest -m ""
 
-# The safe local mirror of the test gate: the #492 two-pass split (~3.5× vs a
-# plain serial `pytest`; #624). Since #877, CI additionally SHARDS the bulk pass
-# across runners (pytest-split); `make test` stays the local pre-push equivalent.
+# The safe local mirror of the test gate: the #492 two-pass split. CI additionally
+# SHARDS the bulk pass across runners (pytest-split); `make test` stays the local
+# pre-push equivalent.
 # A bare `pytest -n auto` is UNSAFE — it re-flakes the @serial wall-clock
 # canaries (rationale: docs/dev/test-flakes-and-ci-gotchas.md §1):
 make test        # two-pass split: parallel bulk + serial canaries (the safe mirror)
@@ -248,13 +248,13 @@ make test-fast   # parallel bulk only (skips the serial canaries — faster iter
 # (a single non-slow pass in coverage.yml since #933 — @slow still drops, keep >=1
 # non-slow test per new path); and the ProcessPool/spawn worker coverage blind spot (#561).
 
-# Lint + format check (CI also runs these)
-ruff check src/ tests/
-ruff format --check src/ tests/
+# Lint + format check (CI also runs these; `make lint` / `make format` wrap them)
+ruff check src/ tests/ bench/
+ruff format --check src/ tests/ bench/
 
 # Auto-fix lint findings and format
-ruff check --fix src/ tests/
-ruff format src/ tests/
+ruff check --fix src/ tests/ bench/
+ruff format src/ tests/ bench/
 
 # Type check
 mypy src/hangarfit/
@@ -267,32 +267,12 @@ mypy src/hangarfit/
 # regenerated from pyproject.toml after editing [project] deps or the dev extra):
 pip-compile --generate-hashes --no-strip-extras --extra dev -o requirements-dev.txt pyproject.toml
 
-# CI: GitHub Actions runs the test suite on Python 3.12 for PRs into
-# develop/main (see .github/workflows/ci.yml). Since #877 the old single
-# `test (Python 3.12)` job is FANNED OUT for wall-clock (~26 min -> ~8 min, now
-# bench-`correctness`-bound; the #883 shards ran ~5-6 min each):
-#   * static             — ruff + ruff-format + mypy (once)
-#   * test-shard (1..3)  — the non-slow, non-serial suite, balanced by the
-#                          committed `.test_durations` via pytest-split, run
-#                          WITHOUT coverage
-#   * serial-canaries    — the @serial wall-clock canaries, single-process,
-#                          OUTSIDE the xdist pool (the determinism contract)
-#   * test (Python 3.12) — a GATE (runs no tests itself) that `needs:` the three
-#                          above and fails RED if any fails (`if: always()` + an
-#                          explicit result check, so it is never silently skipped);
-#                          it keeps the exact required-check NAME, so branch
-#                          protection is unchanged
-#   * coverage           — a SEPARATE, NON-required job that now lives in its OWN
-#                          workflow (.github/workflows/coverage.yml, #933): the bulk
-#                          (non-@serial) suite under the C-tracer for branch coverage
-#                          + Codecov, off BOTH the merge-critical path (#879) AND the
-#                          ci.yml run conclusion / README CI badge — so a wall-clock
-#                          coverage flake can no longer redden the badge (the @serial
-#                          canaries run WITHOUT --cov in serial-canaries; #933)
-# The shared hash-pinned PEP-517 install (dev deps from `requirements-dev.txt` +
-# build toolchain from `requirements-build.txt`, both `--require-hashes`, then
-# editable `--no-deps --no-build-isolation` reusing the hash-verified host
-# setuptools/wheel) lives in the composite action `.github/actions/setup-python-env`.
+# CI (Python 3.12, PRs into develop/main): `static`, `test-shard (1..3)` (no
+# coverage), `serial-canaries` (outside the xdist pool), and the `test (Python 3.12)`
+# GATE job, which runs no tests but `needs:` the others and keeps the required-check
+# NAME. Coverage + Codecov run non-required in .github/workflows/coverage.yml. Job
+# details: the .github/workflows/ci.yml header; the hash-pinned install lives in
+# .github/actions/setup-python-env.
 # No pytest coverage threshold (no --cov-fail-under); Codecov posts a
 # `codecov/patch` status on each PR, but it is NOT required on `develop` (required =
 # `test (Python 3.12)` [the gate] + the three lockfile-drift jobs + Analyze +
@@ -327,11 +307,10 @@ hangarfit solve tests/fixtures/scenario_minimal.yaml --render out.png --render-p
 hangarfit solve tests/fixtures/scenario_minimal.yaml --max-restarts 64 --workers 8
 
 # Phase 4: 3D viewer (self-contained offline HTML). examples/layouts/example.yaml is NOT
-# tow-routable → it falls back to a static 3D render. Since #398 (F1), layout-mode
-# `view` passes a small deterministic GLOBAL tow-expansion cap
-# (_VIEW_TOW_MAX_TOTAL_EXPANSIONS=300) to the planner, so an un-routable layout
-# degrades to static in ~5 s instead of grinding ~2 min — a deterministic
-# expansion COUNT, not a wall-clock deadline (ADR-0003). Override with
+# tow-routable → it falls back to a static 3D render. Layout-mode `view` passes a
+# small deterministic GLOBAL tow-expansion cap (`_VIEW_TOW_MAX_TOTAL_EXPANSIONS`) so
+# an un-routable layout degrades to static quickly — an expansion COUNT, not a
+# wall-clock deadline (ADR-0003). Override with
 # --tow-max-expansions N; pass --no-animate to skip tow planning entirely, or use
 # the wing-over-nesting fixture for a fast animated demo. Verify headlessly via
 # swiftshader WebGL (dbus/UPower + WebGL "ReadPixels stall" lines are noise; a
@@ -341,46 +320,22 @@ google-chrome --headless=new --use-gl=angle --use-angle=swiftshader \
   --enable-unsafe-swiftshader --virtual-time-budget=8000 \
   --screenshot=out.png "file://$PWD/out.html"
 
-# #666 multi-solution compare: `view --solve --alternatives N` carries up to N diverse
-# solutions in ONE HTML with a switcher (dropdown / ←→ keys, shared camera) + per-
-# solution metrics. Requires --solve (a hand-authored layout is a single arrangement;
-# --alternatives without --solve exits 2). The compare container is a viewer-HTML-level
-# `<script id="solutions">` blob (schema `hangarfit.viewer-compare/v1`) layered OVER N
-# independent scene/v2 docs — NOT a scene/v2 schema change, so `build_scene` and its
-# key-parity guard are untouched and each carried scene's bytes are byte-identical to a
-# standalone render (ADR-0003). With <2 diverse layouts found it falls through to the
-# single render. The switch path (`mount`→`buildWorld`→`checkAnchors`) re-runs the
-# transform self-check per solution; headlessly drive it by dispatching a `change` on
-# `#compare` and reading `#banner`.hidden (the viewer exposes state via the DOM).
+# #666 multi-solution compare: up to N diverse solutions in ONE HTML with a switcher.
+# Requires --solve; with <2 diverse layouts it falls back to a single render. A viewer-level container over untouched scene/v2 docs (ADR-0017,
+# scene-v2-schema.md). Headless check: dispatch a `change` on `#compare`, read
+# `#banner`.hidden.
 hangarfit view tests/fixtures/scenario_minimal.yaml --solve --alternatives 3 -o compare.html
 
-# Interactive placement editor (#442 v0.18.0 MVP; v0.19.0 redesign #436): view --edit
-# turns the viewer into an intent-capture surface — select planes (fleet_in), set
-# priorities, pin at current pose, rank planes by door proximity (drag-to-order →
-# `door_order`, #907), add planes & movers from a catalog palette (start from an "empty
-# hangar", #910), and override a plane's cart mode for one scenario (`movement_mode` in
-# its constraints block, #909) — then "Export scenario YAML" downloads a loader-valid
-# Scenario that `solve` re-runs. Requires --solve; rejects --alternatives. Editor code
-# ships dormant unless --edit is set. (The #908 absolute door-bias soft term pulls the
-# #1-ranked plane of a set door_order toward the door; it auto-arms when door_order is
-# present, --no-door-bias opts out.)
+# Interactive placement editor (ADR-0029): `view --edit` captures intent (fleet,
+# priorities, pins, door_order, catalog palette, per-scenario cart mode) and exports
+# a loader-valid Scenario YAML. Requires --solve; rejects --alternatives. A set
+# door_order auto-arms the door-bias soft term (ADR-0008; --no-door-bias opts out).
 hangarfit view tests/fixtures/scenario_minimal.yaml --solve --edit -o edit.html
 
-# #445 serve (ADR-0030): a local loopback backend so the --edit viewer's Calculate
-# button re-solves live instead of exporting a YAML to re-run by hand. Pure
-# transport over the unchanged solve pipeline — GET / serves the editor; POST
-# /solve takes an exported Scenario YAML and returns a `{scene, editorContext}` doc
-# (the refreshed editor-context re-bases the editor's pin-at-current on the new
-# solved poses — the browser must not derive them, ADR-0002). Binds
-# 127.0.0.1 ONLY (no --host), Host-header guarded; the offline single-file export
-# is unchanged. Auto-opens a browser (--no-open suppresses); Ctrl-C to stop. The
-# served --edit viewer also does drag-to-fix (#911 planes, #912 movers): drag a
-# plane/mover on the floor (and rotate for heading) → on drop the pose round-trips
-# through `POST /convert` (Python owns the det-−1 inverse, ADR-0002) into a pin,
-# then Calculate re-solves. Serve-page smoke: curl GET / + parse the
-# `#editor-context` blob (confirms the Python side — e.g. a mover's world_yaw_rad —
-# reaches the browser), then screenshot headlessly (render + no transform banner);
-# hit `POST /convert` directly to exercise the drag round-trip itself.
+# serve (ADR-0030, ADR-0031): loopback-only backend for the editor's live Calculate
+# and drag-to-fix (poses round-trip through `POST /convert`, since Python owns the
+# det-−1 inverse, ADR-0002). --no-open suppresses the browser. Smoke: curl GET / and
+# parse `#editor-context`, screenshot headlessly, hit `POST /convert` directly.
 hangarfit serve tests/fixtures/scenario_minimal.yaml --port 8765
 
 # #412 staging apron (ADR-0021): with apron_depth_m > 0 each tow path starts
