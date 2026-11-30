@@ -182,7 +182,7 @@ After cloning and running `claude`, use the `/mcp` command. The `github` server 
 
 ## Worktrees
 
-Allowed but not the default — use only for genuinely parallel feature work; plain branch checkout is simpler for sequential issues. Gotchas if you do: **(1)** the editable install's `.pth` points at the **main** checkout, so a bare `pytest`/`python`/`hangarfit` *inside* a worktree imports the wrong `src` (the PostToolUse hook's pytest included) — use `PYTHONPATH=$PWD/src python -m …` (there is no `__main__.py`; the entry point is `hangarfit.cli:main`). **(2)** `EnterWorktree` branches off `origin/main` instead of `develop` when the clone's local `origin/HEAD` is unset; fix once with `git remote set-head origin -a`, then per-worktree verify `git merge-base --is-ancestor origin/develop HEAD` (else `git fetch origin develop && git rebase origin/develop` before pushing). The native auto-cleanup won't delete a `git branch -m`-renamed branch, so `git branch -d` it after the worktree is removed. **(3)** Long `ml.train` runs read fixtures lazily from the working tree, so run them from a worktree pinned to their branch — see [`ml/README.md` § Running long training jobs](ml/README.md#running-long-training-jobs).
+Allowed but not the default — use only for genuinely parallel feature work; plain branch checkout is simpler for sequential issues. Gotchas if you do: **(1)** the editable install's `.pth` points at the **main** checkout, so a bare `pytest`/`python`/`hangarfit` *inside* a worktree imports the wrong `src` (the PostToolUse hook's pytest included) — use `PYTHONPATH=$PWD/src python -m …` (there is no `__main__.py`; the entry point is `hangarfit.cli:main`). **(2)** `EnterWorktree` branches off `origin/main` instead of `develop` when the clone's local `origin/HEAD` is unset; fix once with `git remote set-head origin -a`, then per-worktree verify `git merge-base --is-ancestor origin/develop HEAD` (else `git fetch origin develop && git rebase origin/develop` before pushing). **(3)** The native auto-cleanup won't delete a `git branch -m`-renamed branch, so `git branch -d` it after the worktree is removed. **(4)** Long `ml.train` runs read fixtures lazily from the working tree, so run them from a worktree pinned to their branch — see [`ml/README.md` § Running long training jobs](ml/README.md#running-long-training-jobs).
 
 ---
 
@@ -321,7 +321,7 @@ google-chrome --headless=new --use-gl=angle --use-angle=swiftshader \
   --screenshot=out.png "file://$PWD/out.html"
 
 # #666 multi-solution compare: up to N diverse solutions in ONE HTML with a switcher.
-# Requires --solve. A viewer-level container over untouched scene/v2 docs (ADR-0017,
+# Requires --solve; with <2 diverse layouts it falls back to a single render. A viewer-level container over untouched scene/v2 docs (ADR-0017,
 # scene-v2-schema.md). Headless check: dispatch a `change` on `#compare`, read
 # `#banner`.hidden.
 hangarfit view tests/fixtures/scenario_minimal.yaml --solve --alternatives 3 -o compare.html
@@ -329,7 +329,7 @@ hangarfit view tests/fixtures/scenario_minimal.yaml --solve --alternatives 3 -o 
 # Interactive placement editor (ADR-0029): `view --edit` captures intent (fleet,
 # priorities, pins, door_order, catalog palette, per-scenario cart mode) and exports
 # a loader-valid Scenario YAML. Requires --solve; rejects --alternatives. A set
-# door_order auto-arms the door-bias soft term (--no-door-bias opts out).
+# door_order auto-arms the door-bias soft term (ADR-0008; --no-door-bias opts out).
 hangarfit view tests/fixtures/scenario_minimal.yaml --solve --edit -o edit.html
 
 # serve (ADR-0030, ADR-0031): loopback-only backend for the editor's live Calculate
