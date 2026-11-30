@@ -165,6 +165,22 @@ reward and `ml/eval` (the prior over-enforcement of the inert maintenance bay
 was fixed in 4c-ii, #694). Fixed-obstacle pre-placements from
 `Scenario.fixed_obstacle_placements` are honoured by the env since 4c-ii (#693).
 
+## Running long training jobs
+
+- **Pin a worktree.** `ml.train` reads fixture files (witness layout, the rung's
+  hangar/fleet YAML) lazily from the working tree when the curriculum reaches that
+  rung, so switching the checkout's branch mid-run raises a `LoaderError` deep in
+  the loop. Run from a worktree pinned to the run's branch, with cwd inside it so
+  `ml` resolves there and `_ROOT` points at it.
+- **No metrics on a crash.** `--metrics-out` is written only at run-end; after a
+  mid-run crash, reconstruct the curve from stdout (`[rung] iter N …
+  valid_placed= fraction_placed=`, the fields `ml.probe_metric`/`ml.gate` key on).
+- **Finding the process.** `pgrep -f ml.train` self-matches your own shell wrapper;
+  use `ps -eo comm,args | awk '$1 ~ /^python/ && /-m ml\.train/'`.
+- **Did a lever flag engage?** Load the per-rung `ck-*.pt` with the pinned
+  worktree's torch and check `policy_kwargs` and the `token_proj` input dim (e.g.
+  `--relative-encoder` ⇒ 28 vs 24; #829).
+
 ## Statistical reach-rate (#711)
 
 `ml/benchmark.py` + `ml/eval.py` answer a **binary** question on **4 frozen** scenarios:
