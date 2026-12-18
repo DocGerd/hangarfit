@@ -7,7 +7,8 @@ commands and rationale are unchanged.
 **You rarely need to run these by hand.** The `dev`/`build`/`fuzz` drift jobs
 **print the exact `pip-compile` command** on drift, so copy it from the failing
 job log. `pip-tools`' own rationale lives in its `.in` header. Note the **dev**
-lockfile has **no `.in`** — it is generated directly from `pyproject.toml`.
+lockfile is generated directly from `pyproject.toml`; its `requirements-dev.in`
+exists only for Dependabot (section 1).
 
 All four use the **same toolchain**: `pip-tools 7.5.3` on **Python 3.12** (the
 single supported interpreter, and the one the lockfiles are resolved against).
@@ -30,6 +31,15 @@ that's in `pyproject.toml` but missing from the lockfile (the `ImportError`
 surfaces only at test-collection time). The `lockfile-drift` CI job
 (`.github/workflows/ci.yml`) enforces this on every PR by regenerating against the
 committed `pyproject.toml` and comparing the resolved `package==version` set.
+
+Also update `requirements-dev.in` to match `pyproject.toml`
+(`[project] dependencies` + the `dev` extra, specifiers included);
+`tests/test_requirements_dev_in.py` fails otherwise. Dependabot treats
+`requirements-*.txt` as pip-compile lockfiles and only recompiles one that has a
+matching `.in`; without `requirements-dev.in` its runs for pyproject-declared
+deps and dev-only transitives died with `No files have changed!` (#980). The
+`.in` is not the lockfile's compile source — keep regenerating from
+`pyproject.toml` with the command above.
 
 ## 2. Build-toolchain lockfile (`requirements-build.txt`)
 
@@ -73,3 +83,36 @@ in the `.in`**, in lockstep with the version named in the regeneration commands
 above). `--allow-unsafe` is **required** — pip-tools depends on pip + setuptools,
 which pip-tools comments out by default; `--require-hashes` is all-or-nothing, so
 an un-pinned transitive dep would make the guard-job install fail.
+
+## Dependabot run monitor
+
+A failed Dependabot update run opens no PR and sends no notification, so it
+looks like "nothing to update". `.github/workflows/dependabot-health.yml` runs
+`scripts/check_dependabot_runs.py` weekly (and on dispatch) to turn such runs
+into a red check; on PRs it runs report-only.
+
+- **Failure** (exit 1): a run that was cancelled or timed out, a log that cannot
+  be parsed or downloaded, or any error type not listed under Warning. API errors
+  and a weekly entry (pip, npm) with no run completed since the Monday being
+  checked fail even with `--report-only`.
+- **Warning** (exit 0): a run whose only errors are
+  `pull_request_exists_for_latest_version`,
+  `pull_request_exists_for_security_update` or `security_update_not_needed`, so
+  Dependabot had nothing to do.
+
+For `security_update_not_possible`, update the parent dependency that blocks the
+fixed version, or dismiss the alert if the risk is accepted.
+
+For a missing weekly run, check whether Dependabot is paused or disabled, or
+whether the entry's `open-pull-requests-limit` is reached; these are possible
+causes, not certain ones. Dependabot's Monday runs can slip to Tuesday, so a
+check on either day looks at the previous week's Monday.
+
+When a weekly entry is added to or removed from `.github/dependabot.yml`, update
+`WEEKLY_RUN_PREFIXES` in the script; a test compares the two.
+
+Run it locally (needs an authenticated `gh`):
+
+```bash
+python scripts/check_dependabot_runs.py --repo DocGerd/hangarfit [--days N] [--report-only]
+```

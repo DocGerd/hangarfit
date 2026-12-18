@@ -6,9 +6,13 @@ All notable changes to this project are documented here. Format follows [Keep a 
 
 ### Added
 
+- **Dependabot run monitor** — a weekly `dependabot-health` workflow (`scripts/check_dependabot_runs.py`) turns failed Dependabot update runs, which otherwise open no PR and notify nobody, into a red check. Cancelled runs, unreadable logs and a weekly pip or npm update with no completed run also fail; runs where Dependabot had nothing to do are warnings. (#980)
+
 ### Changed
 
 ### Fixed
+
+- **Dependabot updates for the dev lockfile** — added `requirements-dev.in`, which must mirror `pyproject.toml` (enforced by a test), so Dependabot has a source to recompile `requirements-dev.txt` instead of failing with `No files have changed!` on pyproject-declared dev dependencies and dev-only transitives; also bumps pillow to 13.0.0. (#980)
 
 ## [0.19.0] — 2026-07-05
 

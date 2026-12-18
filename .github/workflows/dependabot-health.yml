@@ -1,0 +1,48 @@
+name: Dependabot health
+
+# A failed Dependabot update run opens no PR and sends no notification, so it
+# looks like "nothing to update" (#980). This job turns such runs into a red
+# check. Dependabot's weekly jobs are due on Monday but can slip to Tuesday, so
+# the schedule runs on Wednesday; the script's look-back window overlaps
+# consecutive checks.
+on:
+  schedule:
+    - cron: "0 7 * * 3"
+  workflow_dispatch:
+  # Scheduled workflows cannot be exercised before merging, so the PR run is
+  # report-only: failed Dependabot runs print as warnings, while API errors and
+  # missing weekly runs still fail.
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - scripts/check_dependabot_runs.py
+      - tests/test_check_dependabot_runs.py
+      - .github/workflows/dependabot-health.yml
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: check recent Dependabot runs
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check Dependabot runs (report only)
+        if: github.event_name == 'pull_request'
+        run: python3 scripts/check_dependabot_runs.py --report-only
+
+      - name: Check Dependabot runs
+        if: github.event_name != 'pull_request'
+        run: python3 scripts/check_dependabot_runs.py
