@@ -1,0 +1,17 @@
+# Exists so Dependabot can update requirements-dev.txt (#980): it only
+# recompiles a lockfile that has a matching .in. pyproject.toml remains the
+# source of truth; this list must equal [project].dependencies plus the `dev`
+# extra (tests/test_requirements_dev_in.py enforces it). The lockfile is still
+# regenerated from pyproject.toml, not from this file (docs/dev/lockfiles.md).
+pyyaml>=6.0
+shapely>=2.0,<3
+matplotlib>=3.8
+pytest>=7.4
+pytest-cov>=4.0
+pytest-xdist>=3.5
+pytest-split>=0.9
+ruff>=0.7.0
+mypy>=1.0
+types-PyYAML
+types-shapely
+hypothesis>=6.100
