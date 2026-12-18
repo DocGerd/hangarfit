@@ -6,7 +6,7 @@ All notable changes to this project are documented here. Format follows [Keep a 
 
 ### Added
 
-- **Dependabot run monitor** — a weekly `dependabot-health` workflow (`scripts/check_dependabot_runs.py`) turns failed Dependabot update runs, which otherwise open no PR and notify nobody, into a red check; runs whose only errors are `security_update_not_possible` are warnings. (#980)
+- **Dependabot run monitor** — a weekly `dependabot-health` workflow (`scripts/check_dependabot_runs.py`) turns failed Dependabot update runs, which otherwise open no PR and notify nobody, into a red check. Cancelled runs, unreadable logs and a weekly pip or npm update that never ran also fail; runs where Dependabot had nothing to do are warnings. (#980)
 
 ### Changed
 

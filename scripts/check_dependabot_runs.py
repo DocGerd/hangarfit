@@ -3,11 +3,11 @@
 
 A failed Dependabot run opens no PR and sends no notification, so it looks like
 "nothing to update". This lists recent Dependabot update runs, classifies each
-failed run from its job log and reports them as annotations plus a step summary.
+unsuccessful run and reports them as annotations plus a step summary.
 
-Runs whose only errors are `security_update_not_possible` are warnings: the
-advisory has no fixed version resolvable upstream, which the repo cannot fix.
-Everything else, including logs that cannot be parsed or downloaded, fails.
+Runs whose only errors say there was nothing to do are warnings. Everything
+else fails, including cancelled runs, logs that cannot be parsed or downloaded,
+and a weekly update that did not run.
 """
 
 from __future__ import annotations
@@ -25,12 +25,33 @@ from urllib.parse import urlencode
 
 # event=dynamic also carries dependency-graph runs and other Dependabot jobs.
 UPDATE_PATH = "dynamic/dependabot/dependabot-updates"
-BENIGN_ERROR_TYPE = "security_update_not_possible"
-OK_CONCLUSIONS = frozenset({"success", "skipped", "neutral", "cancelled"})
+NOTHING_TO_DO_ERROR_TYPES = frozenset(
+    {
+        "pull_request_exists_for_latest_version",
+        "pull_request_exists_for_security_update",
+        "security_update_not_needed",
+    }
+)
+OK_CONCLUSIONS = frozenset({"success", "skipped", "neutral"})
+# GitHub reports a job that hit its time limit as "cancelled".
+UNFINISHED_CONCLUSIONS = frozenset({"cancelled", "timed_out"})
+ALLOW_ESCAPES_FLAG = "--allow-escape-sequences"
+# Run names of the weekly entries in .github/dependabot.yml, as the API reports
+# them. Security, refresh and group runs read "... for <dep> - Update #..." instead.
+WEEKLY_RUN_PREFIXES = ("pip in /. - Update #", "npm_and_yarn in /viewer - Update #")
+# Shorter than the default look-back, which also holds the previous week's run.
+WEEKLY_RUN_MAX_AGE_DAYS = 7
 MAX_LISTED_DEPENDENCIES = 10
 
 _TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T[\d:.]+Z ?")
 _DEPENDENCY_NAME = re.compile(r'"dependency-name"\s*:\s*"([^"]+)"')
+_ANNOUNCED_ERRORS = re.compile(r"Dependabot encountered '(\d+)' error")
+_ESCAPE_SEQUENCE = re.compile(
+    r"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]"  # CSI
+    r"|(?:\x1b\]|\x9d)[^\x07\x1b\x9c\n]*(?:\x07|\x1b\\|\x9c)?"  # OSC
+    r"|\x1b[ -/]*[0-~]"  # everything else
+)
+_CONTROL = re.compile(r"[\x00-\x09\x0b-\x1f\x7f-\x9f]")
 # Header row (lower-cased cells) -> number of columns of that table layout.
 _HEADERS = {
     ("dependency", "error type", "error details"): 3,
@@ -67,6 +88,14 @@ class Finding:
 # ------------------------------------------------------------ pure logic
 
 
+def clean(text: str) -> str:
+    """Make log or API text safe to parse and print; newlines are kept."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    text = _CONTROL.sub("", _ESCAPE_SEQUENCE.sub("", text))
+    # The Actions runner obeys "##[command]" anywhere in a line.
+    return text.replace("##[", "## [")
+
+
 def _cells(line: str, ncols: int) -> list[str]:
     inner = line.strip().removeprefix("|").removesuffix("|")
     return [c.strip() for c in inner.split("|", ncols - 1)]
@@ -91,7 +120,7 @@ def parse_errors(log: str) -> list[DependabotError]:
             errors.append(DependabotError(dep or "(unknown)", etype))
         current = None
 
-    for raw in log.splitlines():
+    for raw in clean(log).splitlines():
         line = _TIMESTAMP.sub("", raw.lstrip("\ufeff")).strip()
         if line.startswith("+"):
             flush()
@@ -131,22 +160,43 @@ def classify_log(log: str) -> Verdict:
     errors = parse_errors(log)
     if not errors:
         return Verdict("failure", [], "no Dependabot error table found in the job log")
-    real = [e for e in errors if e.type != BENIGN_ERROR_TYPE]
-    if not real:
+    real = [e for e in errors if e.type not in NOTHING_TO_DO_ERROR_TYPES]
+    shown = real or errors
+    dependencies = _unique([e.dependency for e in shown])
+    types = ", ".join(_unique([e.type for e in shown]))
+    if real:
+        return Verdict("failure", dependencies, f"error types: {types}")
+    if sum(map(int, _ANNOUNCED_ERRORS.findall(log))) != len(errors):
         return Verdict(
-            "warning",
-            _unique([e.dependency for e in errors]),
-            f"{BENIGN_ERROR_TYPE}: no fixed version resolvable upstream",
+            "failure", dependencies, "the job log's error tables could not be fully read"
         )
     return Verdict(
-        "failure",
-        _unique([e.dependency for e in real]),
-        "error types: " + ", ".join(_unique([e.type for e in real])),
+        "warning",
+        dependencies,
+        f"a pull request already exists or no security update is needed ({types})",
     )
 
 
 def filter_runs(runs: Sequence[Mapping[str, object]]) -> list[Mapping[str, object]]:
     return [r for r in runs if r.get("path") == UPDATE_PATH]
+
+
+def _created_since(run: Mapping[str, object], since: datetime) -> bool:
+    try:
+        created = datetime.strptime(str(run.get("created_at")), "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return False
+    return created.replace(tzinfo=UTC) >= since
+
+
+def missing_weekly_runs(runs: Sequence[Mapping[str, object]], now: datetime) -> list[str]:
+    since = now - timedelta(days=WEEKLY_RUN_MAX_AGE_DAYS)
+    names = [
+        str(r.get("name"))
+        for r in runs
+        if r.get("status") == "completed" and _created_since(r, since)
+    ]
+    return [p for p in WEEKLY_RUN_PREFIXES if not any(n.startswith(p) for n in names)]
 
 
 def check_runs(
@@ -155,6 +205,9 @@ def check_runs(
     findings: list[Finding] = []
     for run in runs:
         if run.get("status") != "completed" or run.get("conclusion") in OK_CONCLUSIONS:
+            continue
+        if run.get("conclusion") in UNFINISHED_CONCLUSIONS:
+            findings.append(Finding(run, "failure", reason="run was cancelled or timed out"))
             continue
         try:
             log = fetch_log(run)
@@ -192,7 +245,7 @@ def _deps_text(deps: Sequence[str]) -> str:
 
 def render_annotation(finding: Finding, report_only: bool) -> str:
     is_error = finding.severity == "failure" and (not report_only or finding.api_error)
-    kind = "failed" if finding.severity == "failure" else "has an unfixable advisory"
+    kind = "failed" if finding.severity == "failure" else "had nothing to do"
     parts = [f"Dependabot run '{_run_label(finding.run)}' {kind}"]
     if finding.dependencies:
         parts.append(f"dependencies: {_deps_text(finding.dependencies)}")
@@ -205,7 +258,7 @@ def _md(text: str) -> str:
     return text.replace("|", "\\|").replace("\r", " ").replace("\n", " ")
 
 
-def render_summary(findings: Sequence[Finding], total: int) -> str:
+def render_summary(findings: Sequence[Finding], total: int, missing: Sequence[str] = ()) -> str:
     failures = sum(f.severity == "failure" for f in findings)
     warnings = len(findings) - failures
     lines = [
@@ -213,6 +266,8 @@ def render_summary(findings: Sequence[Finding], total: int) -> str:
         "",
         f"{total} update runs checked: {failures} failed, {warnings} warning.",
     ]
+    for prefix in missing:
+        lines += ["", f"No completed scheduled run: `{prefix}`"]
     if findings:
         lines += ["", "| Severity | Run | Dependencies | Reason |", "| --- | --- | --- | --- |"]
         for f in findings:
@@ -241,7 +296,7 @@ def run_gh(args: Sequence[str]) -> str:
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise GhError(f"gh failed to run: {exc}") from exc
     if proc.returncode != 0:
-        raise GhError(f"gh exited {proc.returncode}: {proc.stderr.strip()[:500]}")
+        raise GhError(f"gh exited {proc.returncode}: {clean(proc.stderr).strip()[:500]}")
     return proc.stdout
 
 
@@ -251,9 +306,21 @@ def list_runs(repo: str, since: str, gh: Callable[[Sequence[str]], str]) -> list
         ["api", "--paginate", f"repos/{repo}/actions/runs?{query}", "--jq", ".workflow_runs[]"]
     )
     try:
-        return [json.loads(line) for line in out.splitlines() if line.strip()]
+        runs = [json.loads(line) for line in out.splitlines() if line.strip()]
     except json.JSONDecodeError as exc:
         raise GhError(f"unparseable run list: {exc}") from exc
+    return [{k: clean(v) if isinstance(v, str) else v for k, v in run.items()} for run in runs]
+
+
+def _download_log(repo: str, job_id: str, gh: Callable[[Sequence[str]], str]) -> str:
+    args = ["api", f"repos/{repo}/actions/jobs/{job_id}/logs"]
+    try:
+        return gh(args)
+    except GhError as exc:
+        # Newer gh versions refuse coloured logs without this flag; older ones reject it.
+        if ALLOW_ESCAPES_FLAG not in str(exc):
+            raise
+    return gh([*args, ALLOW_ESCAPES_FLAG])
 
 
 def fetch_run_log(repo: str, run_id: object, gh: Callable[[Sequence[str]], str]) -> str:
@@ -261,7 +328,7 @@ def fetch_run_log(repo: str, run_id: object, gh: Callable[[Sequence[str]], str])
     job_ids = out.split()
     if not job_ids:
         raise GhError("run has no jobs")
-    return "\n".join(gh(["api", f"repos/{repo}/actions/jobs/{jid}/logs"]) for jid in job_ids)
+    return "\n".join(_download_log(repo, job_id, gh) for job_id in job_ids)
 
 
 # -------------------------------------------------------------------- main
@@ -282,7 +349,8 @@ def main(
     parser.add_argument(
         "--report-only",
         action="store_true",
-        help="report failed runs as warnings and exit 0; API errors still fail",
+        help="report failed runs as warnings and exit 0; "
+        "API errors and missing weekly runs still fail",
     )
     args = parser.parse_args(argv)
 
@@ -295,28 +363,31 @@ def main(
     if args.days < 1:
         return fail("--days must be at least 1")
 
-    since = since_timestamp(args.days, now or datetime.now(UTC))
+    now = now or datetime.now(UTC)
+    since = since_timestamp(args.days, now)
     try:
         runs = filter_runs(list_runs(args.repo, since, gh))
     except GhError as exc:
         return fail(f"could not list Dependabot runs: {exc}")
-    if not runs:
-        return fail(
-            f"no Dependabot update runs since {since}; the weekly schedule guarantees some, "
-            "so Dependabot is disabled or this query is broken"
+    missing = missing_weekly_runs(runs, now)
+    weekly_since = since_timestamp(WEEKLY_RUN_MAX_AGE_DAYS, now)
+    for prefix in missing:
+        fail(
+            f"no completed Dependabot run named '{prefix}...' since {weekly_since}; its weekly "
+            "schedule guarantees one, so Dependabot skipped it or this query is broken"
         )
 
     findings = check_runs(runs, lambda run: fetch_run_log(args.repo, run["id"], gh))
     for finding in findings:
         print(render_annotation(finding, args.report_only))
-    summary_text = render_summary(findings, len(runs))
+    summary_text = render_summary(findings, len(runs), missing)
     print(summary_text)
     summary_path = env.get("GITHUB_STEP_SUMMARY")
     if summary_path:
         with open(summary_path, "a", encoding="utf-8") as fh:
             fh.write(summary_text)
 
-    if any(f.api_error for f in findings):
+    if missing or any(f.api_error for f in findings):
         return 1
     if not args.report_only and any(f.severity == "failure" for f in findings):
         return 1

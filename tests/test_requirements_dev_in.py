@@ -18,7 +18,8 @@ ROOT = Path(__file__).resolve().parents[1]
 def _normalise(spec: str) -> str:
     req = Requirement(spec)
     specifier = ",".join(sorted(str(s) for s in req.specifier))
-    return f"{req.name.lower().replace('_', '-')}{specifier}"
+    extras = ",".join(sorted(req.extras))
+    return f"{req.name.lower().replace('_', '-')}[{extras}]{specifier};{req.marker or ''}"
 
 
 def _pyproject_requirements() -> list[str]:
@@ -34,6 +35,12 @@ def _in_file_requirements() -> list[str]:
     return [
         _normalise(line.split("#", 1)[0].strip()) for line in lines if line.split("#", 1)[0].strip()
     ]
+
+
+def test_normalise_distinguishes_extras_and_markers():
+    assert _normalise("a[y,x]>=1") == _normalise("a[x, y] >= 1")
+    assert _normalise("a[x]>=1") != _normalise("a>=1")
+    assert _normalise("a>=1; python_version < '3.13'") != _normalise("a>=1")
 
 
 def test_requirements_dev_in_matches_pyproject():

@@ -9,7 +9,8 @@ on:
     - cron: "0 7 * * 2"
   workflow_dispatch:
   # Scheduled workflows cannot be exercised before merging, so the PR run is
-  # report-only (failed Dependabot runs print as warnings, exit 0).
+  # report-only: failed Dependabot runs print as warnings, while API errors and
+  # missing weekly runs still fail.
   pull_request:
     branches: [develop, main]
     paths:

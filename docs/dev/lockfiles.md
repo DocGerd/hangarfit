@@ -91,12 +91,20 @@ looks like "nothing to update". `.github/workflows/dependabot-health.yml` runs
 `scripts/check_dependabot_runs.py` weekly (and on dispatch) to turn such runs
 into a red check; on PRs it runs report-only.
 
-- **Failure** (exit 1): a failed update run whose job log shows any error other
-  than `security_update_not_possible`, a log that cannot be parsed or
-  downloaded, or no update runs at all in the look-back window.
+- **Failure** (exit 1): a run that was cancelled or timed out, a log that cannot
+  be parsed or downloaded, or any error type not listed under Warning. API errors
+  and a weekly entry (pip, npm) with no completed scheduled run in the last
+  7 days fail even with `--report-only`.
 - **Warning** (exit 0): a run whose only errors are
-  `security_update_not_possible` — the advisory has no resolvable fixed
-  version, which the repo cannot fix.
+  `pull_request_exists_for_latest_version`,
+  `pull_request_exists_for_security_update` or `security_update_not_needed`, so
+  Dependabot had nothing to do.
+
+For `security_update_not_possible`, update the parent dependency that blocks the
+fixed version, or dismiss the alert if the risk is accepted.
+
+When a weekly entry is added to or removed from `.github/dependabot.yml`, update
+`WEEKLY_RUN_PREFIXES` in the script; a test compares the two.
 
 Run it locally (needs an authenticated `gh`):
 
