@@ -2,11 +2,12 @@ name: Dependabot health
 
 # A failed Dependabot update run opens no PR and sends no notification, so it
 # looks like "nothing to update" (#980). This job turns such runs into a red
-# check. Dependabot's weekly jobs run on Monday, so the schedule runs the day
-# after; the script's look-back window overlaps consecutive runs.
+# check. Dependabot's weekly jobs are due on Monday but can slip to Tuesday, so
+# the schedule runs on Wednesday; the script's look-back window overlaps
+# consecutive checks.
 on:
   schedule:
-    - cron: "0 7 * * 2"
+    - cron: "0 7 * * 3"
   workflow_dispatch:
   # Scheduled workflows cannot be exercised before merging, so the PR run is
   # report-only: failed Dependabot runs print as warnings, while API errors and

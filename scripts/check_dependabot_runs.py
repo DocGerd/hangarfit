@@ -7,7 +7,7 @@ unsuccessful run and reports them as annotations plus a step summary.
 
 Runs whose only errors say there was nothing to do are warnings. Everything
 else fails, including cancelled runs, logs that cannot be parsed or downloaded,
-and a weekly update that did not run.
+and a weekly update with no completed run.
 """
 
 from __future__ import annotations
@@ -37,10 +37,14 @@ OK_CONCLUSIONS = frozenset({"success", "skipped", "neutral"})
 UNFINISHED_CONCLUSIONS = frozenset({"cancelled", "timed_out"})
 ALLOW_ESCAPES_FLAG = "--allow-escape-sequences"
 # Run names of the weekly entries in .github/dependabot.yml, as the API reports
-# them. Security, refresh and group runs read "... for <dep> - Update #..." instead.
+# them. Security, refresh and group runs read "... for <dep> - Update #..." instead,
+# but a run caused by a dependabot.yml change has the same name as a weekly one.
 WEEKLY_RUN_PREFIXES = ("pip in /. - Update #", "npm_and_yarn in /viewer - Update #")
-# Shorter than the default look-back, which also holds the previous week's run.
-WEEKLY_RUN_MAX_AGE_DAYS = 7
+# Dependabot's Monday runs can slip to Tuesday.
+WEEKLY_RUN_GRACE = timedelta(hours=48)
+# Just over a week: consecutive weekly checks overlap even if one is delayed,
+# without reporting the previous Monday's runs again.
+DEFAULT_WINDOW_DAYS = 7.5
 MAX_LISTED_DEPENDENCIES = 10
 
 _TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T[\d:.]+Z ?")
@@ -181,20 +185,26 @@ def filter_runs(runs: Sequence[Mapping[str, object]]) -> list[Mapping[str, objec
     return [r for r in runs if r.get("path") == UPDATE_PATH]
 
 
-def _created_since(run: Mapping[str, object], since: datetime) -> bool:
+def _created_at(run: Mapping[str, object]) -> datetime | None:
     try:
         created = datetime.strptime(str(run.get("created_at")), "%Y-%m-%dT%H:%M:%SZ")
     except ValueError:
-        return False
-    return created.replace(tzinfo=UTC) >= since
+        return None
+    return created.replace(tzinfo=UTC)
+
+
+def checked_monday(now: datetime) -> datetime:
+    """Start (UTC) of the latest Monday whose weekly runs have had time to complete."""
+    day = (now - WEEKLY_RUN_GRACE).replace(hour=0, minute=0, second=0, microsecond=0)
+    return day - timedelta(days=day.weekday())
 
 
 def missing_weekly_runs(runs: Sequence[Mapping[str, object]], now: datetime) -> list[str]:
-    since = now - timedelta(days=WEEKLY_RUN_MAX_AGE_DAYS)
+    monday = checked_monday(now)
     names = [
         str(r.get("name"))
         for r in runs
-        if r.get("status") == "completed" and _created_since(r, since)
+        if r.get("status") == "completed" and (created := _created_at(r)) and created >= monday
     ]
     return [p for p in WEEKLY_RUN_PREFIXES if not any(n.startswith(p) for n in names)]
 
@@ -221,8 +231,8 @@ def check_runs(
     return findings
 
 
-def since_timestamp(days: int, now: datetime) -> str:
-    return (now - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+def timestamp(moment: datetime) -> str:
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 # -------------------------------------------------------------- rendering
@@ -267,7 +277,7 @@ def render_summary(findings: Sequence[Finding], total: int, missing: Sequence[st
         f"{total} update runs checked: {failures} failed, {warnings} warning.",
     ]
     for prefix in missing:
-        lines += ["", f"No completed scheduled run: `{prefix}`"]
+        lines += ["", f"No weekly run completed: `{prefix}`"]
     if findings:
         lines += ["", "| Severity | Run | Dependencies | Reason |", "| --- | --- | --- | --- |"]
         for f in findings:
@@ -345,7 +355,12 @@ def main(
     summary = (__doc__ or "").strip().splitlines()
     parser = argparse.ArgumentParser(description=summary[0] if summary else None)
     parser.add_argument("--repo", default=env.get("GITHUB_REPOSITORY"), help="owner/name")
-    parser.add_argument("--days", type=int, default=8, help="look-back window in days")
+    parser.add_argument(
+        "--days",
+        type=float,
+        default=DEFAULT_WINDOW_DAYS,
+        help="look-back window for failed runs, in days (default: %(default)s)",
+    )
     parser.add_argument(
         "--report-only",
         action="store_true",
@@ -360,27 +375,30 @@ def main(
 
     if not args.repo:
         return fail("no repository: pass --repo or set GITHUB_REPOSITORY")
-    if args.days < 1:
-        return fail("--days must be at least 1")
+    if not args.days > 0:  # also rejects nan
+        return fail("--days must be greater than 0")
 
     now = now or datetime.now(UTC)
-    since = since_timestamp(args.days, now)
+    since = now - timedelta(days=args.days)
+    monday = checked_monday(now)
     try:
-        runs = filter_runs(list_runs(args.repo, since, gh))
+        runs = filter_runs(list_runs(args.repo, timestamp(min(since, monday)), gh))
     except GhError as exc:
         return fail(f"could not list Dependabot runs: {exc}")
     missing = missing_weekly_runs(runs, now)
-    weekly_since = since_timestamp(WEEKLY_RUN_MAX_AGE_DAYS, now)
     for prefix in missing:
         fail(
-            f"no completed Dependabot run named '{prefix}...' since {weekly_since}; its weekly "
-            "schedule guarantees one, so Dependabot skipped it or this query is broken"
+            f"no weekly run named '{prefix}...' completed since {timestamp(monday)}; possible "
+            "causes to check: Dependabot is paused or disabled, or the entry's "
+            "open-pull-requests-limit is reached"
         )
 
-    findings = check_runs(runs, lambda run: fetch_run_log(args.repo, run["id"], gh))
+    # A run without a usable creation time is inspected rather than dropped.
+    recent = [r for r in runs if (created := _created_at(r)) is None or created >= since]
+    findings = check_runs(recent, lambda run: fetch_run_log(args.repo, run["id"], gh))
     for finding in findings:
         print(render_annotation(finding, args.report_only))
-    summary_text = render_summary(findings, len(runs), missing)
+    summary_text = render_summary(findings, len(recent), missing)
     print(summary_text)
     summary_path = env.get("GITHUB_STEP_SUMMARY")
     if summary_path:

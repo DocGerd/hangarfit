@@ -93,8 +93,8 @@ into a red check; on PRs it runs report-only.
 
 - **Failure** (exit 1): a run that was cancelled or timed out, a log that cannot
   be parsed or downloaded, or any error type not listed under Warning. API errors
-  and a weekly entry (pip, npm) with no completed scheduled run in the last
-  7 days fail even with `--report-only`.
+  and a weekly entry (pip, npm) with no run completed since the Monday being
+  checked fail even with `--report-only`.
 - **Warning** (exit 0): a run whose only errors are
   `pull_request_exists_for_latest_version`,
   `pull_request_exists_for_security_update` or `security_update_not_needed`, so
@@ -102,6 +102,11 @@ into a red check; on PRs it runs report-only.
 
 For `security_update_not_possible`, update the parent dependency that blocks the
 fixed version, or dismiss the alert if the risk is accepted.
+
+For a missing weekly run, check whether Dependabot is paused or disabled, or
+whether the entry's `open-pull-requests-limit` is reached; these are possible
+causes, not certain ones. Dependabot's Monday runs can slip to Tuesday, so a
+check on either day looks at the previous week's Monday.
 
 When a weekly entry is added to or removed from `.github/dependabot.yml`, update
 `WEEKLY_RUN_PREFIXES` in the script; a test compares the two.

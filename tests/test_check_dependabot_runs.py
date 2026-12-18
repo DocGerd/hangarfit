@@ -135,11 +135,15 @@ def _run(
 
 
 NOW = datetime(2026, 12, 18, 12, 0, tzinfo=UTC)
-TUESDAY_CHECK = datetime(2026, 12, 15, 7, 0, tzinfo=UTC)
+WEDNESDAY_CHECK = datetime(2026, 12, 23, 7, 0, tzinfo=UTC)
 WEEKLY_RUNS = [
     _run(900 + i, conclusion="success", name=f"{prefix}{i}")
     for i, prefix in enumerate(cdr.WEEKLY_RUN_PREFIXES)
 ]
+
+
+def _weekly_at(created_at):
+    return [{**r, "created_at": created_at} for r in WEEKLY_RUNS]
 
 
 # ---------------------------------------------------------------- parsing
@@ -342,24 +346,39 @@ def test_missing_weekly_runs_ignores_security_group_and_unfinished_runs():
 
 
 @pytest.mark.parametrize(
+    ("now", "monday"),
+    [
+        (datetime(2026, 12, 23, 7, 0, tzinfo=UTC), 21),
+        (datetime(2026, 12, 25, 7, 0, tzinfo=UTC), 21),
+        (datetime(2026, 12, 21, 7, 0, tzinfo=UTC), 14),
+        (datetime(2026, 12, 22, 7, 0, tzinfo=UTC), 14),
+    ],
+    ids=["wednesday", "friday", "monday", "tuesday"],
+)
+def test_checked_monday_is_the_latest_one_with_time_for_late_runs(now, monday):
+    assert cdr.checked_monday(now) == datetime(2026, 12, monday, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
     ("created_at", "present"),
     [
-        ("2026-12-14T11:06:05Z", True),
-        ("2026-12-07T11:06:05Z", False),
+        ("2026-12-21T11:06:05Z", True),
+        ("2026-12-22T07:27:00Z", True),
+        ("2026-12-19T09:00:00Z", False),  # e.g. caused by a dependabot.yml change
+        ("2026-12-15T07:27:00Z", False),
         ("not a date", False),
         ("", False),
         (None, False),
     ],
 )
-def test_weekly_run_counts_only_when_created_in_the_last_week(created_at, present):
-    runs = [{**r, "created_at": created_at} for r in WEEKLY_RUNS]
+def test_weekly_run_counts_only_from_the_checked_monday(created_at, present):
     expected = [] if present else list(cdr.WEEKLY_RUN_PREFIXES)
-    assert cdr.missing_weekly_runs(runs, TUESDAY_CHECK) == expected
+    assert cdr.missing_weekly_runs(_weekly_at(created_at), WEDNESDAY_CHECK) == expected
 
 
 def test_weekly_run_without_created_at_is_missing():
     runs = [{k: v for k, v in r.items() if k != "created_at"} for r in WEEKLY_RUNS]
-    assert cdr.missing_weekly_runs(runs, TUESDAY_CHECK) == list(cdr.WEEKLY_RUN_PREFIXES)
+    assert cdr.missing_weekly_runs(runs, WEDNESDAY_CHECK) == list(cdr.WEEKLY_RUN_PREFIXES)
 
 
 # -------------------------------------------------------------- rendering
@@ -409,7 +428,7 @@ def test_summary_counts_failures_warnings_and_missing_runs():
     ]
     md = cdr.render_summary(findings, total=7, missing=["pip in /. - Update #"])
     assert "7 update runs checked: 2 failed, 1 warning." in md
-    assert "No completed scheduled run: `pip in /. - Update #`" in md
+    assert "No weekly run completed: `pip in /. - Update #`" in md
 
 
 def test_nothing_to_do_annotation_is_a_warning_that_does_not_claim_failure():
@@ -418,11 +437,6 @@ def test_nothing_to_do_annotation_is_a_warning_that_does_not_claim_failure():
     assert line.startswith("::warning::")
     assert "had nothing to do" in line
     assert "failed" not in line
-
-
-def test_since_is_window_days_before_now():
-    now = datetime(2026, 12, 18, 12, 0, tzinfo=UTC)
-    assert cdr.since_timestamp(8, now) == "2026-12-10T12:00:00Z"
 
 
 # ------------------------------------------------------------------- main
@@ -480,24 +494,25 @@ def test_main_security_update_not_possible_exits_1():
 
 def test_main_queries_dynamic_events_in_window_paginated_for_given_repo():
     gh = FakeGh([_run(1, conclusion="success")])
-    assert _main(["--repo", "x/y", "--days", "3"], gh, env={}) == 0
+    assert _main(["--repo", "x/y", "--days", "6.5"], gh, env={}) == 0
     first = gh.calls[0]
     assert "--paginate" in first
     endpoint = next(a for a in first if a.startswith("repos/"))
     assert endpoint.startswith("repos/x/y/actions/runs?")
     assert "event=dynamic" in endpoint
-    assert "2026-12-15T12%3A00%3A00Z" in endpoint
+    assert "2026-12-12T00%3A00%3A00Z" in endpoint
 
 
-def test_main_default_window_is_eight_days():
+def test_main_default_window_is_seven_and_a_half_days():
     gh = FakeGh([])
     assert _main([], gh) == 0
-    assert "2026-12-10T12%3A00%3A00Z" in "".join(gh.calls[0])
+    assert "2026-12-11T00%3A00%3A00Z" in "".join(gh.calls[0])
 
 
-def test_main_rejects_a_window_below_one_day(capsys):
+@pytest.mark.parametrize("days", ["0", "-0.5", "nan"])
+def test_main_rejects_a_window_that_is_not_positive(days, capsys):
     gh = FakeGh([])
-    assert _main(["--days", "0"], gh) == 1
+    assert _main([f"--days={days}"], gh) == 1
     assert gh.calls == []
     assert "::error::" in capsys.readouterr().out
 
@@ -530,19 +545,51 @@ def test_main_api_error_is_an_error_even_report_only(argv, kwargs, capsys):
     assert "::error::" in capsys.readouterr().out
 
 
-def test_main_last_weeks_run_hides_no_missed_run_but_its_failure_is_still_reported(capsys):
-    old = {
-        **_run(1, name=f"{cdr.WEEKLY_RUN_PREFIXES[0]}1"),
-        "created_at": "2026-12-07T11:06:05Z",
-    }
-    fresh = {**WEEKLY_RUNS[1], "created_at": "2026-12-14T11:06:05Z"}
-    gh = FakeGh([old, fresh], {1: CRASH_LOG}, weekly=[])
-    assert _main(["--report-only"], gh, now=TUESDAY_CHECK) == 1
-    out = capsys.readouterr().out
-    errors = [ln for ln in out.splitlines() if ln.startswith("::error::")]
-    assert len(errors) == 1
-    assert "since 2026-12-08T07:00:00Z" in errors[0]
-    assert "::warning::" in out and "pytest" in out
+GOOD_MONDAY = _weekly_at("2026-12-21T11:06:05Z")
+
+
+def _failed_at(created_at, name=cdr.WEEKLY_RUN_PREFIXES[0] + "1"):
+    return {**_run(1, name=name), "created_at": created_at}
+
+
+@pytest.mark.parametrize("created_at", ["2026-12-14T11:06:05Z", "2026-12-15T07:27:00Z"])
+def test_main_failure_of_the_previous_week_is_not_reported_again(created_at, capsys):
+    gh = FakeGh([_failed_at(created_at)], {1: CRASH_LOG}, weekly=GOOD_MONDAY)
+    assert _main([], gh, now=WEDNESDAY_CHECK) == 0
+    assert "2 update runs checked: 0 failed" in capsys.readouterr().out
+
+
+def test_main_failure_between_two_checks_is_reported(capsys):
+    failed = _failed_at("2026-12-18T10:38:19Z", "pip in /. for Pillow - Update #1")
+    gh = FakeGh([failed], {1: CRASH_LOG}, weekly=GOOD_MONDAY)
+    assert _main([], gh, now=WEDNESDAY_CHECK) == 1
+    assert "pip in /. for Pillow" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("created_at", ["not a date", None])
+def test_main_failed_run_with_unusable_created_at_is_still_inspected(created_at, capsys):
+    gh = FakeGh([_failed_at(created_at)], {1: CRASH_LOG}, weekly=GOOD_MONDAY)
+    assert _main([], gh, now=WEDNESDAY_CHECK) == 1
+    assert "pytest" in capsys.readouterr().out
+
+
+def test_main_short_window_narrows_findings_but_not_the_weekly_check(capsys):
+    gh = FakeGh([_failed_at("2026-12-21T11:06:05Z")], {1: CRASH_LOG}, weekly=GOOD_MONDAY)
+    friday = datetime(2026, 12, 25, 7, 0, tzinfo=UTC)
+    assert _main(["--days", "3"], gh, now=friday) == 0
+    assert "2026-12-21T00%3A00%3A00Z" in "".join(gh.calls[0])
+    assert "0 update runs checked" in capsys.readouterr().out
+
+
+def test_main_missing_run_message_gives_the_cutoff_and_possible_causes(capsys):
+    gh = FakeGh([], weekly=_weekly_at("2026-12-19T09:00:00Z"))
+    assert _main(["--report-only"], gh, now=WEDNESDAY_CHECK) == 1
+    errors = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("::error::")]
+    assert len(errors) == len(cdr.WEEKLY_RUN_PREFIXES)
+    for line in errors:
+        assert "completed since 2026-12-21T00:00:00Z" in line
+        assert "paused or disabled" in line
+        assert "open-pull-requests-limit" in line
 
 
 def test_main_cancelled_run_exits_1():
